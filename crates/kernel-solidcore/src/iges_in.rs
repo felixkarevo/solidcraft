@@ -223,6 +223,12 @@ fn global_fields(mut g: &[u8], decode: &dyn Fn(&[u8]) -> String, warnings: &mut 
     (delim, rdelim, tokens_from(g, delim, rdelim, decode, Some(warnings)))
 }
 
+/// `text` as the inside of a STEP string: a backslash doubled, so the reader does not take what
+/// follows it for an escape, and an apostrophe doubled.
+fn step_text(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('\'', "''")
+}
+
 /// The global section's native system ID (field 5) as the restated STEP header names it: ASCII
 /// without control characters, a backslash (a STEP string's escape) as a space.
 fn header_system(native: &str) -> String {
@@ -1575,7 +1581,7 @@ fn sew_surfaces(
     // Faces that share no edge, directly or through others, are separate bodies: one shell of
     // two lumps is closed edge by edge but not a solid.
     let pieces = connected(faces);
-    let group = name.replace('\'', "''");
+    let group = step_text(name);
     let mut items = Vec::with_capacity(pieces.len());
     for (k, piece) in pieces.into_iter().enumerate() {
         let (shell, closed) = write_shell(&mut t.o, sw, &piece, styles);
@@ -1583,7 +1589,7 @@ fn sew_surfaces(
         // otherwise it is named after its group, numbered.
         let own = piece.first().and_then(|f| f.name.as_deref()).filter(|n| piece.iter().all(|f| f.name.as_deref() == Some(*n)));
         let name = match own {
-            Some(own) => own.replace('\'', "''"),
+            Some(own) => step_text(own),
             None if k == 0 => group.clone(),
             None => format!("{group} {}", k + 1),
         };

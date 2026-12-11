@@ -933,6 +933,10 @@ fn separate_named_surfaces_keep_their_names() {
     let ents = vec![(t, form, format!("{p},0,1,3")), (406, 15, "1,9HHull side".into())];
     let imp = iges_import(&iges_file(&ents)).unwrap();
     assert_eq!(imp.bodies.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Hull side"]);
+    // A name holding a backslash or an apostrophe comes in as written, not read as a STEP escape.
+    let ents = vec![(t, form, format!("{p},0,1,3")), (406, 15, "1,14HPanel\\X\\41 'b'".into())];
+    let imp = iges_import(&iges_file(&ents)).unwrap();
+    assert_eq!(imp.bodies.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Panel\\X\\41 'b'"]);
     // Two surfaces sharing an edge sew into one body; with different names it keeps the
     // group's name, as before.
     let (t, form, a) = bilinear_patch([0.0; 3], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], [0.0, 10.0, 0.0]);
