@@ -230,6 +230,8 @@ mod tests {
         assert!(clashes[1].contains("`bore` comes from both `standard.solidcraft` and `other.solidcraft`"), "{clashes:?}");
         assert!(clashes[2].contains("linked twice"), "{clashes:?}");
         assert!(Document::default().linked_clashes().is_empty());
+        // A field's expression reads only the parameters it names, by the same rule.
+        assert_eq!(d.eval("hole + bore + len", crate::expr::Kind::Length).unwrap(), 13.0);
     }
 
     #[test]
