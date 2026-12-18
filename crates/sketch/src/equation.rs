@@ -296,12 +296,17 @@ impl Sketch {
         Ok(())
     }
 
-    /// Move a 3D equation curve's fit points to `at`, one per fit point: the polyline follows
-    /// them, as `sketch.move3d` would have it. Used each time the formulas are worked out again.
+    /// Make `at` a 3D equation curve's fit points: the polyline follows them, as `sketch.move3d`
+    /// would have it. Used each time the formulas are worked out again. A curve fitted again with
+    /// another number of points (#29376) keeps what held its points on the same values of its
+    /// variable: the points are evenly spaced in it, so its ends stay its ends.
     pub fn place_equation_wire_points(&mut self, wire: usize, at: &[Vec3]) -> Result<()> {
-        let current = self.wires.get(wire).filter(|w| w.link.is_none()).map(|w| w.fit.len()).unwrap_or(0);
-        if current != at.len() || current == 0 {
-            return Err(SketchError::Invalid("the 3D equation curve's point count changed".into()));
+        let Some(w) = self.wires.get(wire).filter(|w| w.link.is_none()) else {
+            return Err(SketchError::Invalid("unknown 3D curve".into()));
+        };
+        let (id, before) = (w.id.clone(), w.fit.len());
+        if before < 2 || at.len() < 2 {
+            return Err(SketchError::Invalid("a 3D equation curve takes at least 2 points".into()));
         }
         let pts = crate::wire::drawn_polyline(at)?;
         let Some(w) = self.wires.get_mut(wire) else {
@@ -310,6 +315,17 @@ impl Sketch {
         w.fit = at.to_vec();
         w.arc = None;
         w.pts = pts;
+        if before != at.len() {
+            let (from, to) = (before - 1, at.len() - 1);
+            for c in &mut self.wire_constraints {
+                for p in crate::wire_fillet::own_points(&mut c.kind) {
+                    if p.wire == id {
+                        // The nearest of the new points: round(index * to / from).
+                        p.index = (p.index.min(from) * to * 2 + from) / (from * 2);
+                    }
+                }
+            }
+        }
         Ok(())
     }
 

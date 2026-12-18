@@ -480,6 +480,65 @@ fn a_3d_curve_from_a_formula_is_a_wire_that_follows_its_parameter() {
     assert!(reopened.iter().all(|p| (p.z - (15.0 + p.x * p.x / 10.0)).abs() < 1e-9), "{reopened:?}");
 }
 
+/// A helix of radius `r` in a 3D sketch `S`, three turns 4 mm apart.
+fn helix(s: &mut Session, r: &str) -> String {
+    run(s, "parameters.add", json!({"name": "r", "expression": r}));
+    run(s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+    run(s, "sketch.options", json!({"sketch_3d": true}));
+    let c = run(s, "sketch.equation_curve", json!({"x": "r * cos(t * 360)", "y": "r * sin(t * 360)", "z": "4 * t", "start": 0, "end": 3}));
+    let id = c["curve"].as_str().unwrap().to_string();
+    run(s, "sketch.finish", json!({}));
+    no_trouble(s);
+    id
+}
+
+/// A 3D curve whose parameter makes it longer is fitted again as the same values build fresh
+/// (#29376): with the points it had, a helix of three times the radius strayed from its formulas
+/// and a sweep along it made another body than a fresh build.
+#[test]
+fn a_3d_curve_a_parameter_lengthens_is_the_curve_the_same_values_build_fresh() {
+    let mut changed = Session::default();
+    let id = helix(&mut changed, "10 mm");
+    let before = wire_points(&changed, &id);
+    run(&mut changed, "parameters.change", json!({"name": "r", "expression": "30 mm"}));
+    no_trouble(&changed);
+    let mut fresh = Session::default();
+    let fresh_id = helix(&mut fresh, "30 mm");
+    let (after, built) = (wire_points(&changed, &id), wire_points(&fresh, &fresh_id));
+    assert!(after.len() > before.len(), "a longer helix takes more points: {} then {}", before.len(), after.len());
+    assert_eq!(after, built, "the changed curve is the fresh one, point for point");
+    // Back to the first radius, the points it has keep it within its tolerance: it keeps them,
+    // on the formulas.
+    run(&mut changed, "parameters.change", json!({"name": "r", "expression": "10 mm"}));
+    let back = wire_points(&changed, &id);
+    assert_eq!(back.len(), after.len());
+    assert!(back.iter().all(|p| ((p.x * p.x + p.y * p.y).sqrt() - 10.0).abs() < 1e-9), "{back:?}");
+}
+
+/// A line joined to the end of a 3D curve that is fitted again with more points stays on its end
+/// (#29376): the join names the point by its index, which moves to the new last point.
+#[test]
+fn a_line_joined_to_the_end_of_a_3d_curve_fitted_again_stays_on_its_end() {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "r", "expression": "10 mm"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+    run(&mut s, "sketch.options", json!({"sketch_3d": true}));
+    let c = run(&mut s, "sketch.equation_curve", json!({"x": "r * cos(t * 360)", "y": "r * sin(t * 360)", "z": "4 * t", "start": 0, "end": 3}));
+    let id = c["curve"].as_str().unwrap().to_string();
+    let line = run(&mut s, "sketch.line3d", json!({"points": [[0, 0, 40], [5, 5, 20]]}))["curves"][0].as_str().unwrap().to_string();
+    run(&mut s, "sketch.constraint.coincident", json!({"a": format!("{line}.end"), "b": format!("{id}.end")}));
+    run(&mut s, "sketch.finish", json!({}));
+    no_trouble(&s);
+    let before = wire_points(&s, &id).len();
+    run(&mut s, "parameters.change", json!({"name": "r", "expression": "30 mm"}));
+    no_trouble(&s);
+    let (curve, joined) = (wire_points(&s, &id), wire_points(&s, &line));
+    assert!(curve.len() > before, "{} then {}", before, curve.len());
+    let (end, at) = (curve.last().copied().unwrap(), joined.last().copied().unwrap());
+    assert!((end.x - 30.0).abs() < 1e-9 && end.y.abs() < 1e-9 && (end.z - 12.0).abs() < 1e-9, "{end:?}");
+    assert!(at.dist(end) < 1e-6, "the line ends at {at:?}, the curve at {end:?}");
+}
+
 /// A circle swept up a 3D curve from a formula: the path is a line straight up, so the sweep is a
 /// tube 30 long.
 #[test]

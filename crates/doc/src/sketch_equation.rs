@@ -433,7 +433,8 @@ pub fn fit3(vals: &BTreeMap<String, Value>, eq: &EquationCurve) -> Result<Equati
 
 impl crate::Document {
     /// Place the points of the sketch's equation curves where their formulas put them now (in
-    /// place), with the number of points each has. Their points are fixed, so the solve keeps
+    /// place), with the number of points each has; a 3D curve those points no longer keep within
+    /// its tolerance is fitted again. Their points are fixed, so the solve keeps
     /// them there; a 3D curve's fit points are the drawn 3D curve's, which the solve does not
     /// touch. A curve that is gone or is no longer of the kind it was made as is left as it is.
     pub fn apply_equation_values(&self, vals: &BTreeMap<String, Value>, sk: &mut Sketch) -> Result<()> {
@@ -442,10 +443,18 @@ impl crate::Document {
             if eq.is_3d() {
                 let Some(wi) = sk.wire_index(&eq.curve) else { continue };
                 let Some(w) = sk.wires.get(wi).filter(|w| w.link.is_none()) else { continue };
-                // The same number of points, but whether the curve closes comes from the points
-                // the formulas give now, not from the ones it had (#12662).
+                // The same number of points while they keep the curve within its tolerance, but
+                // whether it closes comes from the points the formulas give now, not from the ones
+                // it had (#12662). A curve the parameters made longer (a helix of a larger radius)
+                // strays further from its formulas with as many points: it is fitted again, as a
+                // fresh build fits it, else it sweeps another body than the same values built
+                // fresh (#29376).
                 let count = w.fit.len();
-                let fit = sample3(vals, &eq, count, None).map_err(|e| DocError::Expr(format!("equation curve {}: {e}", eq.curve)))?;
+                let curve_error = |e: DocError| DocError::Expr(format!("equation curve {}: {e}", eq.curve));
+                let mut fit = sample3(vals, &eq, count, None).map_err(curve_error)?;
+                if fit.deviation > eq.tolerance {
+                    fit = fit3(vals, &eq).map_err(curve_error)?;
+                }
                 sk.place_equation_wire_points(wi, &fit.points)?;
                 continue;
             }

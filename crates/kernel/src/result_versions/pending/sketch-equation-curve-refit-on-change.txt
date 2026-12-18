@@ -1,0 +1,1 @@
+sketch: a 3D equation curve whose points no longer keep it within its tolerance after a parameter change is fitted again, as a fresh build fits it, so it sweeps the body a fresh build sweeps (#29376)
